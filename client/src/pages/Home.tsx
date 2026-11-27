@@ -38,6 +38,7 @@ import { PRIVACY_POLICY_URL, TERMS_VERSION, termsSections } from "../features/le
 import { periodLength, validatePeriodRange } from "../features/cycle/periodRecord.validation";
 import { DailyCheckin as RichDailyCheckin } from "../features/symptoms/DailyCheckin";
 import { PreferenceControls } from "../features/preferences/PreferenceControls";
+import { PeriodGuide, PeriodGuideEntry } from "../features/education/PeriodGuide";
 import { ThemeSelector } from "../features/preferences/ThemeSelector";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import {
@@ -68,7 +69,7 @@ import {
 import { formatLocalizedDate, getLanguage, localizedMonth, localizedWeekdays, msg, t } from "../i18n";
 import { LanguageSelector } from "../i18n/LanguageSelector";
 
-type Tab = "home" | "calendar" | "history" | "insights" | "settings";
+type Tab = "home" | "calendar" | "history" | "insights" | "settings" | "guide";
 type RecordItem = {
   id: number;
   date: string;
@@ -372,6 +373,7 @@ function HomeView({
         </div>
       </section>
       <RichDailyCheckin key={checkinRequest} openInitially={checkinRequest > 0} />
+      <PeriodGuideEntry onOpen={() => setActive("guide")} />
       <section className="lower-grid">
         <div className="surface calendar-preview">
           <div className="section-top">
@@ -1894,6 +1896,7 @@ export default function Home() {
   };
   const add = () => setRecordModalOpen(true);
   const view = (() => {
+    if (active === "guide") return <PeriodGuide onBack={() => setActive("home")} />;
     if (active === "calendar")
       return <CalendarView records={records} setRecords={saveRecords} />;
     if (active === "history")
@@ -1951,7 +1954,7 @@ export default function Home() {
         )}
         <Nav active={active} setActive={setActive} />
         <main className="main-stage">
-          <Header active={active} onAdd={add} />
+          {active !== "guide" && <Header active={active} onAdd={add} />}
           {view}
           <footer className="app-footer">
             <span>{t("v1.0 · Tasarım gereği özel")}</span>

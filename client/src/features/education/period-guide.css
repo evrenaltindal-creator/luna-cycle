@@ -1,0 +1,98 @@
+.period-guide-entry {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  margin: 16px 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  text-align: start;
+}
+
+.period-guide-entry img {
+  width: 60px;
+  height: 60px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.period-guide-entry span { flex: 1; min-width: 0; }
+.period-guide-entry strong, .period-guide-entry small { display: block; }
+.period-guide-entry strong { color: var(--ink); }
+.period-guide-entry small { color: var(--ink-soft); margin-top: 2px; }
+.period-guide-entry svg { flex-shrink: 0; color: var(--sage); }
+.period-guide { max-width: 760px; }
+.period-guide article { margin-top: 16px; }
+
+.period-guide-cover {
+  display: grid;
+  grid-template-columns: minmax(0, 130px) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(12px, 4vw, 26px);
+  padding: clamp(12px, 4vw, 24px);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.period-guide-cover img, .period-guide-body img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+
+.period-guide-cover h1 {
+  margin: 0;
+  color: var(--ink);
+  font: 400 clamp(26px, 5vw, 48px)/1.12 "DM Serif Display", serif;
+  overflow-wrap: break-word;
+}
+
+.period-guide-cover p { margin: 8px 0 0; color: var(--ink-soft); }
+.period-guide-note {
+  margin: 20px 0;
+  padding-inline-start: 12px;
+  border-inline-start: 3px solid var(--sage);
+  color: var(--ink-soft);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.period-guide-chapter {
+  margin: 8px 0;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.period-guide-chapter summary {
+  padding: 14px 16px;
+  min-height: 44px;
+  color: var(--sage);
+  cursor: pointer;
+}
+
+.period-guide-chapter summary h2 {
+  display: inline;
+  margin: 0;
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.period-guide-chapter summary:focus-visible,
+.period-guide-sources a:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
+.period-guide-body { padding: 16px; border-top: 1px solid var(--line); line-height: 1.65; }
+.period-guide-body h3 { font-size: 16px; margin: 0 0 4px; }
+.period-guide-body p { margin: 0; }
+.period-guide-body > * + * { margin-top: 16px; }
+.period-guide-sources { border-top: 1px solid var(--line); padding-top: 12px; }
+.period-guide-sources ul { margin: 4px 0 0; padding-inline-start: 20px; list-style: disc; }
+.period-guide-sources a { display: inline-block; padding-block: 5px; color: var(--sage); text-decoration: underline; }
+
+@media (max-width: 480px) {
+  .period-guide-cover { grid-template-columns: minmax(0, 72px) minmax(0, 1fr); }
+}
