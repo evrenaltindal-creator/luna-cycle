@@ -55,7 +55,7 @@ export const clearAllData = (keepTheme = true) => {
   if (typeof window !== "undefined") window.dispatchEvent(new Event("luna-terms-cleared"));
 };
 export const exportBackup = () => {
-  const { termsAcceptance: _termsAcceptance, ...preferences } = getPreferences();
+  const { termsAcceptance: _termsAcceptance, weeklyCheckInEnabled: _weeklyCheckInEnabled, ...preferences } = getPreferences();
   return JSON.stringify({ schema: "luna-cycle-backup", version: VERSION, exportedAt: new Date().toISOString(), periodRecords: getPeriodRecords(), dailyLogs: getDailyLogs(), preferences }, null, 2);
 };
 
@@ -69,4 +69,4 @@ export const validateBackup = (raw: string) => {
   return backup;
 };
 
-export const importBackup = (raw: string) => { const backup = validateBackup(raw); const previous = { periods: getPeriodRecords(), logs: getDailyLogs(), preferences: getPreferences() }; try { if (!safeWrite(keys.periods, backup.periodRecords) || !safeWrite(keys.logs, backup.dailyLogs) || !safeWrite(keys.preferences, { ...(backup.preferences as Record<string, unknown>), language: previous.preferences.language, termsAcceptance: previous.preferences.termsAcceptance })) throw new Error("Yedek yazılamadı"); } catch (error) { safeWrite(keys.periods, previous.periods); safeWrite(keys.logs, previous.logs); safeWrite(keys.preferences, previous.preferences); throw error; } };
+export const importBackup = (raw: string) => { const backup = validateBackup(raw); const previous = { periods: getPeriodRecords(), logs: getDailyLogs(), preferences: getPreferences() }; try { if (!safeWrite(keys.periods, backup.periodRecords) || !safeWrite(keys.logs, backup.dailyLogs) || !safeWrite(keys.preferences, { ...(backup.preferences as Record<string, unknown>), language: previous.preferences.language, termsAcceptance: previous.preferences.termsAcceptance, weeklyCheckInEnabled: previous.preferences.weeklyCheckInEnabled })) throw new Error("Yedek yazılamadı"); } catch (error) { safeWrite(keys.periods, previous.periods); safeWrite(keys.logs, previous.logs); safeWrite(keys.preferences, previous.preferences); throw error; } };

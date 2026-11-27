@@ -14,7 +14,7 @@ export function PreferenceControls() {
     const next = { ...getPreferences(), ...patch };
     if (!savePreferences(next)) return false;
     const prediction = calculatePrediction(getPeriodRecords());
-    void syncCycleReminder(prediction.futureWindows[0]?.start ?? null, next);
+    void syncCycleReminder(prediction.hasPersonalizedPrediction ? prediction.futureWindows[0]?.start ?? null : null, next);
     return true;
   };
 
@@ -22,7 +22,7 @@ export function PreferenceControls() {
     <div className="settings-group preference-controls">
       <span className="tiny-label">{t("DÖNGÜ TERCİHLERİ")}</span>
       <p className="preference-explainer">
-        {t("Luna herkese 28 veya 30 günlük döngü atamaz. Yaklaşık tarih aralığı, üç tamamlanmış döngüden sonra kendi başlangıç kayıtlarından hesaplanır.")}
+        {t("İlk tahmin genel bir aralığa dayanır. Yeni başlangıç kayıtlarıyla kişiselleşir.")}
       </p>
       <div className="setting-row">
         <div>

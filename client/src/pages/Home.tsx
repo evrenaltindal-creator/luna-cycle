@@ -54,6 +54,7 @@ import {
   getNotificationPermission,
   requestNotificationPermission,
   syncCycleReminder,
+  syncWeeklyCheckIn,
 } from "../features/notifications/notification.service";
 import {
   exportNativeBackup,
@@ -297,28 +298,19 @@ function HomeView({
   const [checkinRequest, setCheckinRequest] = useState(0);
   const openDailyCheckin = () => setCheckinRequest(value => value + 1);
   const p = prediction(records);
+  const nextWindow = p.futureWindows[0];
   return (
     <div className="home-view">
       <section className="hero-card">
         <div className="hero-copy">
-          <span className="tiny-label">{t(p.hasPersonalizedPrediction ? "YAKLAŞIK BAŞLANGIÇ ARALIĞI" : "DÖNGÜNÜ TANIMAYA BAŞLIYORUZ")}</span>
-          {p.hasPersonalizedPrediction ? (
-            <h2 className="hero-window">{pretty(p.futureWindows[0].start, false)} – {pretty(p.futureWindows[0].end, false)}</h2>
+          <span className="tiny-label">{t(nextWindow ? "YAKLAŞIK BAŞLANGIÇ ARALIĞI" : "DÖNGÜNÜ TANIMAYA BAŞLIYORUZ")}</span>
+          {nextWindow ? (
+            <h2 className="hero-window">{pretty(nextWindow.start, false)} – {pretty(nextWindow.end, false)}</h2>
           ) : (
             <h2 className="hero-learning-title">{t(p.stage === "stale" ? "Yeni bir kayıtla devam." : "Zamanla netleşir.")}</h2>
           )}
-          <p className="hero-guidance">
-            {p.stage === "learning"
-              ? p.resetAfterLongGap
-                ? msg("afterLongGap", { text: msg("homeLearning", { recorded: p.recordedStarts, remaining: p.remainingCycles }) })
-                : msg("homeLearning", { recorded: p.recordedStarts, remaining: p.remainingCycles })
-              : p.stage === "stale"
-                ? t("Önceki yaklaşık aralık geçti. Yeni başlangıç kaydı eklediğinde yeniden hesaplayacağız.")
-                : p.stage === "tentative"
-                  ? t("Bu ilk yaklaşık aralık. Birkaç döngü daha kaydettikçe değişebilir.")
-                  : t("Bu aralık kendi kayıtlarından hesaplanır; kesin bir gün değildir.")}
-          </p>
-          <p className="muted-note">{t(p.confidenceReason)}</p>
+          <p className="hero-guidance">{t(p.confidenceReason)}</p>
+          {nextWindow && p.confidenceKey === "low" && <p className="muted-note">{t("Tahmin güveni düşük")}</p>}
           {!p.hasPersonalizedPrediction && (
             <button className="hero-history-link" onClick={() => setActive("history")}>
               {t("Geçmiş başlangıçları ekle")} <ChevronRight size={16} />
@@ -1054,7 +1046,7 @@ function HistoryView({
           <em>{t("anlamak")}</em> {t("için.")}
         </h2>
         <p>
-          {t("Geçmiş başlangıç günlerini ekle; bitişi bilmiyorsan boş bırakabilirsin. Herkesin döngüsü aynı uzunlukta değildir, bu yüzden kişisel tahmine birkaç kayıtla zaman tanıyoruz.")}
+          {t("Geçmiş başlangıç günlerini ekle; bitişi bilmiyorsan boş bırakabilirsin. Tahmin yeni kayıtlarınla güncellenir.")}
         </p>
       </div>
       <div className="history-toolbar">
@@ -1064,14 +1056,10 @@ function HistoryView({
         </div>
         <button className="secondary-button" onClick={() => setAdding(true)}><Plus size={16} /> {t("Geçmiş başlangıç ekle")}</button>
       </div>
-      {!p.hasPersonalizedPrediction && <section className="learning-panel surface" aria-label={t("Kişisel tahmin durumu")}>
+      {p.futureWindows.length === 0 && <section className="learning-panel surface" aria-label={t("Kişisel tahmin durumu")}>
         <span className="tiny-label">{t("KİŞİSEL TAHMİN DURUMU")}</span>
         <h3>{t(p.stage === "stale" ? "Yeni kayıtlarla devam edelim" : "Önce kendi ritmini tanıyalım")}</h3>
-        <p>{p.stage === "stale" ? t("Önceki yaklaşık aralık geçti. Yeni bir başlangıç eklenmeden tahmini kendiliğinden sonraki aya taşımıyoruz.") : p.resetAfterLongGap
-          ? msg("afterLongGap", { text: msg("historyLearning", { recorded: p.recordedStarts, intervals: p.lengths.length, remaining: p.remainingCycles }) })
-          : msg("historyLearning", { recorded: p.recordedStarts, intervals: p.lengths.length, remaining: p.remainingCycles })}</p>
-        {p.stage === "learning" && <div className="learning-progress" role="progressbar" aria-label={t("Kişisel tahmin için tamamlanan döngüler")} aria-valuenow={p.lengths.length} aria-valuemin={0} aria-valuemax={3}><span style={{ width: `${Math.min(100, p.lengths.length / 3 * 100)}%` }} /></div>}
-        <small>{t("Bu bir tıbbi değerlendirme eşiği değil, erken ve yanıltıcı adet tahmini vermemek için uygulama kuralıdır.")}</small>
+        <p>{t(p.confidenceReason)}</p>
       </section>}
       <div className="history-list surface">
         {ordered.length === 0 && <p className="history-empty">{t("Henüz kayıt yok. İlk başlangıç gününü ekleyebilirsin.")}</p>}
@@ -1118,9 +1106,9 @@ function HistoryView({
             );
           })}
       </div>
-      {p.hasPersonalizedPrediction && <section className="future-periods surface" aria-label={t("Yaklaşık başlangıç aralıkları")}>
+      {p.futureWindows.length > 0 && <section className="future-periods surface" aria-label={t("Yaklaşık başlangıç aralıkları")}>
         <span className="tiny-label">{t("YAKLAŞIK BAŞLANGIÇ ARALIKLARI")}</span>
-        <p>{t("Son")} {p.lengths.length} {t("tamamlanmış aralığın ortalaması")} {p.average} {t("gün. Bunlar kesin tarihler değil; yeni kayıtlarla değişir.")} {p.excludedGaps > 0 && t("Uzun bir kayıt boşluğu tahmine katılmadı; atlanmış kayıt varsa ekleyebilirsin.")}</p>
+        <p>{t(p.confidenceReason)}</p>
         <ol>{p.futureWindows.map(window => <li key={iso(window.start)}><strong>{pretty(window.start)} – {pretty(window.end)}</strong><span>{t("Olası adet başlangıcı")}</span></li>)}</ol>
       </section>}
       {(adding || editing) && <CalendarRecordModal
@@ -1190,7 +1178,7 @@ function InsightsView({ records }: { records: RecordItem[] }) {
             {p.hasPersonalizedPrediction && <small> {t("gün")}</small>}
           </strong>
           <div className="trend">
-            <TrendingUp size={15} /> {p.hasPersonalizedPrediction ? t("Kayıtlarına dayalı yaklaşık değer") : p.stage === "stale" ? t("Yeni başlangıç kaydı bekleniyor") : msg("remainingIntervals", { count: p.remainingCycles })}
+            <TrendingUp size={15} /> {p.hasPersonalizedPrediction ? t("Kayıtlarına dayalı yaklaşık değer") : p.stage === "stale" ? t("Yeni başlangıç kaydı bekleniyor") : t("Döngü uzunluğu için iki başlangıç tarihi gerekir.")}
           </div>
         </div>
         <div className="surface chart-card">
@@ -1220,7 +1208,7 @@ function InsightsView({ records }: { records: RecordItem[] }) {
             </div>
           ) : (
             <div className="empty-insight">
-              {t(p.stage === "stale" ? "Yeni bir başlangıç kaydıyla güncel içgörülere dön." : "Üç tamamlanmış döngü aralığından sonra kişisel değişimi göstereceğiz.")}
+              {t(p.stage === "stale" ? "Yeni bir başlangıç kaydıyla güncel içgörülere dön." : "Döngü uzunluğu için iki başlangıç tarihi gerekir.")}
             </div>
           )}
         </div>
@@ -1230,7 +1218,7 @@ function InsightsView({ records }: { records: RecordItem[] }) {
           <p>
             {t(p.hasPersonalizedPrediction
               ? "Döngülerin arasında farklılıklar olabilir. Bu grafik bir sağlık değerlendirmesi değil, kaydettiklerinin özeti."
-              : "Bir veya iki aralıktan kişisel ritim belirlemiyoruz. Başlangıç günlerini kaydetmeye devam etmen yeterli.")}
+              : "Başlangıç günlerini kaydettikçe döngünün nasıl değiştiğini görebilirsin.")}
           </p>
         </div>
       </div>
@@ -1273,6 +1261,10 @@ function NativeSettingsPanel() {
     "prompt" | "granted" | "denied"
   >("prompt");
   const [showNotificationIntro, setShowNotificationIntro] = useState(false);
+  const [weeklyCheckIn, setWeeklyCheckIn] = useState(
+    () => getPreferences().weeklyCheckInEnabled === true
+  );
+  const [weeklyCheckInBusy, setWeeklyCheckInBusy] = useState(false);
   useEffect(() => {
     if (!native) return;
     void checkBiometricAvailability().then(setBiometricAvailable);
@@ -1325,6 +1317,33 @@ function NativeSettingsPanel() {
       toast.error(
         t("Bildirim izni kapalı. Cihaz ayarlarından Luna bildirimlerine izin verebilirsin.")
       );
+    }
+  };
+  const toggleWeeklyCheckIn = async () => {
+    setWeeklyCheckInBusy(true);
+    try {
+      const enabled = !weeklyCheckIn;
+      if (enabled) {
+        const permission = await requestNotificationPermission();
+        setNotificationState(permission);
+        if (permission !== "granted") {
+          toast.error(t("Bildirim izni kapalı. Cihaz ayarlarından Luna bildirimlerine izin verebilirsin."));
+          return;
+        }
+      }
+      const preferences = getPreferences();
+      if (!savePreferences({ ...preferences, weeklyCheckInEnabled: enabled })) {
+        toast.error(t("Haftalık hatırlatma ayarı güncellenemedi."));
+        return;
+      }
+      if (!(await syncWeeklyCheckIn(enabled))) {
+        savePreferences({ ...getPreferences(), weeklyCheckInEnabled: weeklyCheckIn });
+        toast.error(t("Haftalık hatırlatma ayarı güncellenemedi."));
+        return;
+      }
+      setWeeklyCheckIn(enabled);
+    } finally {
+      setWeeklyCheckInBusy(false);
     }
   };
   if (!native)
@@ -1394,6 +1413,23 @@ function NativeSettingsPanel() {
           </button>
         </div>
       </div>
+      <div className="settings-group">
+        <div className="setting-row">
+          <div>
+            <strong>{t("Haftalık duygu hatırlatması")}</strong>
+            <span>{t("Her pazar 18.00’de Luna nasıl hissettiğini sorar.")}</span>
+          </div>
+          <button
+            className="toggle"
+            aria-label={t("Haftalık duygu hatırlatması")}
+            aria-pressed={weeklyCheckIn}
+            disabled={weeklyCheckInBusy}
+            onClick={() => void toggleWeeklyCheckIn()}
+          >
+            <span className={weeklyCheckIn ? "on" : ""} />
+          </button>
+        </div>
+      </div>
       {showNotificationIntro && (
         <ConfirmDialog
           open
@@ -1426,6 +1462,7 @@ function SettingsView({
   const [confirmClear, setConfirmClear] = useState(false);
   const clearDeviceData = () => {
     clearAllData();
+    void syncWeeklyCheckIn(false);
     setRecords([]);
     setOnboarded(false);
     setConfirmClear(false);
@@ -1828,8 +1865,13 @@ export default function Home() {
   });
   useEffect(() => {
     const current = prediction(records);
-    void syncCycleReminder(current.futureWindows[0]?.start ?? null, getPreferences());
+    void syncCycleReminder(current.hasPersonalizedPrediction ? current.futureWindows[0]?.start ?? null : null, getPreferences());
   }, [records, onboarded, language]);
+  useEffect(() => {
+    if (onboarded && getPreferences().weeklyCheckInEnabled === true) {
+      void syncWeeklyCheckIn(true);
+    }
+  }, [onboarded, language]);
   const saveRecords = (next: RecordItem[]) => {
     const ordered = next.slice().sort((a, b) => a.date.localeCompare(b.date));
     const previous = new Map(getPeriodRecords().map(item => [item.id, item]));
@@ -1902,6 +1944,11 @@ export default function Home() {
   return (
     <>
       <div className={`app-shell ${dark ? "dark-mode" : ""}`}>
+        {!lifecycle.privacyHidden && !lifecycle.locked && (
+          <div className="rose-petals" aria-hidden="true">
+            <span /><span /><span /><span /><span /><span /><span />
+          </div>
+        )}
         <Nav active={active} setActive={setActive} />
         <main className="main-stage">
           <Header active={active} onAdd={add} />

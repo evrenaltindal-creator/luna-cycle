@@ -2,8 +2,9 @@
 
 export type PredictionConfidence = "high" | "medium" | "low";
 export type PredictedPeriod = { start: Date; end: Date };
-export type PredictionStage = "learning" | "tentative" | "familiar" | "stale";
-export const MIN_COMPLETED_CYCLES = 3;
+export type PredictionStage = "learning" | "initial" | "tentative" | "familiar" | "stale";
+const MIN_INTERVALS_FOR_MEDIUM_CONFIDENCE = 3;
+const MIN_RECORDED_DURATIONS = 3;
 export type PredictionResult = {
   last: Date;
   average: number;
@@ -17,7 +18,6 @@ export type PredictionResult = {
   lengths: number[];
   periodLengths: number[];
   recordedStarts: number;
-  remainingCycles: number;
   excludedGaps: number;
   resetAfterLongGap: boolean;
   stage: PredictionStage;
@@ -83,28 +83,44 @@ export function calculatePrediction(records: InputRecord[], options: PredictionO
   const cycleDays = Math.round(average);
   const periodDays = Math.round(averagePeriodLength);
   const variability = lengths.length > 1 ? Math.sqrt(mean(lengths.map(value => (value - average) ** 2))) : 7;
-  const tentativeSpread = Math.min(14, Math.max(4, Math.ceil(variability * 1.5)));
-  // Do not roll an expired window forward by assuming an unrecorded period happened.
-  const stale = distinct.length > 0 && lengths.length >= MIN_COMPLETED_CYCLES && dayGap(last, reference) > cycleDays + tentativeSpread;
-  const stage: PredictionStage = lengths.length < MIN_COMPLETED_CYCLES ? "learning" : stale ? "stale" : lengths.length >= 6 && variability <= 4 && excludedGaps === 0 ? "familiar" : "tentative";
-  const hasPersonalizedPrediction = stage === "tentative" || stage === "familiar";
-  const hasPeriodDurationEstimate = periodLengths.length >= MIN_COMPLETED_CYCLES;
-  const spread = Math.min(14, Math.max(stage === "familiar" ? 2 : 4, Math.ceil(variability * 1.5)));
-  let next = addDays(last, cycleDays);
-  while (next < reference) next = addDays(next, cycleDays);
+  const familiar = lengths.length >= 6 && variability <= 4 && excludedGaps === 0;
+  const spread = Math.min(14, Math.max(familiar ? 2 : lengths.length < MIN_INTERVALS_FOR_MEDIUM_CONFIDENCE ? 7 : 4, Math.ceil(variability * 1.5)));
+  const next = addDays(last, cycleDays);
   const windowSpread = (index: number) => Math.min(21, Math.floor((cycleDays - 1) / 2), spread + index * 2);
-  const futureWindows = hasPersonalizedPrediction ? Array.from({ length: stage === "familiar" ? 3 : 1 }, (_, index) => {
-    const start = addDays(next, cycleDays * index);
-    const earliest = addDays(start, -windowSpread(index));
-    return { start: index === 0 && earliest < reference ? reference : earliest, end: addDays(start, windowSpread(index)) };
-  }) : [];
+  // Use a broad population-based window until we have a measured start-to-start interval.
+  const initial = lengths.length === 0;
+  const firstWindow = initial
+    ? { start: addDays(last, Math.min(21, cycleDays - 7)), end: addDays(last, Math.max(35, cycleDays + 7)) }
+    : { start: addDays(next, -windowSpread(0)), end: addDays(next, windowSpread(0)) };
+  // Do not roll a window forward by assuming an unrecorded period happened.
+  const stage: PredictionStage = distinct.length === 0 ? "learning"
+    : firstWindow.end < reference ? "stale"
+    : initial ? "initial"
+    : familiar ? "familiar"
+    : "tentative";
+  const hasPersonalizedPrediction = stage === "tentative" || stage === "familiar";
+  const hasPeriodDurationEstimate = periodLengths.length >= MIN_RECORDED_DURATIONS;
+  const futureWindows = stage === "learning" || stage === "stale" ? [] : Array.from({ length: stage === "familiar" ? 3 : 1 }, (_, index) => {
+    if (index === 0) {
+      return { start: firstWindow.start < reference ? reference : firstWindow.start, end: firstWindow.end };
+    }
+    const center = addDays(next, cycleDays * index);
+    return { start: addDays(center, -windowSpread(index)), end: addDays(center, windowSpread(index)) };
+  });
   const futurePeriods = hasPersonalizedPrediction && hasPeriodDurationEstimate ? Array.from({ length: stage === "familiar" ? 3 : 1 }, (_, index) => {
     const start = addDays(next, cycleDays * index);
     return { start, end: addDays(start, periodDays - 1) };
-  }) : [];
-  const confidenceKey: PredictionConfidence = stage === "familiar" ? "high" : stage === "tentative" ? "medium" : "low";
+  }).filter(period => period.start >= reference) : [];
+  const confidenceKey: PredictionConfidence = stage === "familiar" ? "high" : stage === "tentative" && lengths.length >= MIN_INTERVALS_FOR_MEDIUM_CONFIDENCE ? "medium" : "low";
   const confidence = confidenceKey === "high" ? "Yüksek" : confidenceKey === "medium" ? "Orta" : "Düşük";
-  const confidenceReason = stage === "learning" && resetAfterLongGap ? "Uzun kayıt boşluğundan sonra yakın dönem kayıtlarıyla yeniden öğreniyoruz." : stage === "learning" ? "Kişisel aralık için üç tamamlanmış döngü kaydı bekleniyor." : stage === "stale" ? "Önceki yaklaşık aralık geçti; yeni kayıt olmadan ileri tarih tahmini yapmıyoruz." : excludedGaps ? "Uzun bir kayıt aralığı tahmine katılmadı; atlanmış bir kayıt olabilir." : variability > 5 ? "Döngüler arasındaki değişkenlik tahmini aralığı genişletiyor." : "Bu aralık kayıtlarına dayanır, kesin bir tarih değildir.";
+  const confidenceReason = stage === "learning" ? "Tahmin için bir adet başlangıcı ekle."
+    : stage === "stale" ? "Önceki yaklaşık aralık geçti; yeni kayıt olmadan ileri tarih tahmini yapmıyoruz."
+    : stage === "initial" ? "İlk tahmin genel bir aralığa dayanır. Yeni başlangıç kayıtlarıyla kişiselleşir."
+    : resetAfterLongGap ? "Uzun kayıt boşluğundan sonra yakın dönem kayıtlarıyla yeniden öğreniyoruz."
+    : excludedGaps ? "Uzun bir kayıt aralığı tahmine katılmadı; atlanmış bir kayıt olabilir."
+    : confidenceKey === "low" ? "Henüz az kayıt var. Tahmini aralık yeni kayıtlarla değişebilir."
+    : variability > 5 ? "Döngüler arasındaki değişkenlik tahmini aralığı genişletiyor."
+    : "Bu aralık kayıtlarına dayanır, kesin bir tarih değildir.";
   const elapsed = Math.max(0, dayGap(last, reference));
   const cycleDay = distinct.length ? elapsed + 1 : 1;
   return {
@@ -113,14 +129,13 @@ export function calculatePrediction(records: InputRecord[], options: PredictionO
     weightedAverage: Number(weightedAverage.toFixed(1)),
     averagePeriodLength: Number(averagePeriodLength.toFixed(1)),
     next,
-    start: addDays(next, -spread),
-    end: addDays(next, spread),
+    start: firstWindow.start,
+    end: firstWindow.end,
     futurePeriods,
     futureWindows,
     lengths,
     periodLengths,
     recordedStarts: recent.length,
-    remainingCycles: Math.max(0, MIN_COMPLETED_CYCLES - lengths.length),
     excludedGaps,
     resetAfterLongGap,
     stage,

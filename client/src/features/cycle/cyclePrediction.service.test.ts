@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculatePrediction, MIN_COMPLETED_CYCLES } from "./cyclePrediction.service";
+import { calculatePrediction } from "./cyclePrediction.service";
 
 const day = (key: string, offset = 0) => {
   const date = new Date(`${key}T12:00:00`);
@@ -15,24 +15,36 @@ const records = (dates: string[]) => dates.map(startDate => ({ startDate }));
 const afterLast = (dates: string[]) => day(dates.at(-1) ?? "2026-01-01", 1);
 
 describe("calculatePrediction", () => {
-  it("bir ya da iki tamamlanmış aralıkta kişisel tarih veya ortalama gösterilmesine izin vermez", () => {
-    expect(MIN_COMPLETED_CYCLES).toBe(3);
-    for (const intervals of [[], [21], [21, 24]]) {
+  it("kayıt yokken tahmin göstermez, ilk başlangıçta genel bir aralık gösterir", () => {
+    const referenceDate = day("2026-01-01");
+    expect(calculatePrediction([], { referenceDate }).futureWindows).toEqual([]);
+    const result = calculatePrediction(records(["2026-01-01"]), { referenceDate });
+    expect(result.stage).toBe("initial");
+    expect(result.hasPersonalizedPrediction).toBe(false);
+    expect(result.confidenceKey).toBe("low");
+    expect(result.futureWindows).toEqual([{ start: day("2026-01-22"), end: day("2026-02-05") }]);
+    expect(result.futurePeriods).toEqual([]);
+  });
+
+  it("bir veya iki ölçülen aralıkla düşük güvenli kişisel tahmin gösterir", () => {
+    for (const intervals of [[21], [21, 24]]) {
       const dates = starts(intervals);
       const result = calculatePrediction(records(dates), { referenceDate: afterLast(dates) });
-      expect(result.stage).toBe("learning");
-      expect(result.hasPersonalizedPrediction).toBe(false);
-      expect(result.futureWindows).toEqual([]);
+      expect(result.stage).toBe("tentative");
+      expect(result.hasPersonalizedPrediction).toBe(true);
+      expect(result.confidenceKey).toBe("low");
+      expect(result.futureWindows).toHaveLength(1);
       expect(result.futurePeriods).toEqual([]);
-      expect(result.remainingCycles).toBe(3 - intervals.length);
+      expect(result.average).toBe(intervals.length === 1 ? 21 : 22.5);
     }
   });
 
-  it("21 ve 24 günlük kişisel döngüler için ilk yaklaşık aralığı üç döngüden sonra çıkarır", () => {
+  it("üç ölçülen döngüyle tahmin güvenini orta seviyeye çıkarır", () => {
     const dates = starts([21, 24, 22]);
     const referenceDate = afterLast(dates);
     const result = calculatePrediction(records(dates), { referenceDate });
     expect(result.stage).toBe("tentative");
+    expect(result.confidenceKey).toBe("medium");
     expect(result.hasPersonalizedPrediction).toBe(true);
     expect(result.lengths).toEqual([21, 24, 22]);
     expect(result.average).toBe(22.3);
@@ -69,8 +81,9 @@ describe("calculatePrediction", () => {
     expect(result.resetAfterLongGap).toBe(true);
     expect(result.recordedStarts).toBe(3);
     expect(result.lengths).toEqual([23, 24]);
-    expect(result.stage).toBe("learning");
-    expect(result.futureWindows).toEqual([]);
+    expect(result.stage).toBe("tentative");
+    expect(result.confidenceKey).toBe("low");
+    expect(result.futureWindows).toHaveLength(1);
     expect(result.confidenceReason).toContain("yeniden öğreniyoruz");
   });
 
@@ -113,12 +126,14 @@ describe("calculatePrediction", () => {
     expect(result.futureWindows).toEqual([]);
   });
 
-  it("kayıt silinince öğrenme aşamasına geri döner", () => {
-    const dates = starts([21, 24, 22]);
+  it("ölçülen aralık silinince kalan başlangıçtan genel tahmine döner", () => {
+    const dates = starts([21]);
     const before = calculatePrediction(records(dates), { referenceDate: afterLast(dates) });
     const after = calculatePrediction(records(dates.slice(0, -1)), { referenceDate: afterLast(dates) });
     expect(before.hasPersonalizedPrediction).toBe(true);
     expect(after.hasPersonalizedPrediction).toBe(false);
+    expect(after.stage).toBe("initial");
+    expect(after.futureWindows).toHaveLength(1);
   });
 
   it("kullanıcı tercihi tek kayıtla kişisel tahmin sayılmaz", () => {
@@ -127,6 +142,15 @@ describe("calculatePrediction", () => {
     });
     expect(result.average).toBe(32);
     expect(result.hasPersonalizedPrediction).toBe(false);
-    expect(result.futureWindows).toEqual([]);
+    expect(result.futureWindows).toEqual([{ start: day("2026-09-22"), end: day("2026-10-10") }]);
+  });
+
+  it("tek eski kayıttan süresi dolan tahmini ileri taşımaz", () => {
+    const input = records(["2026-01-01"]);
+    const lastDay = calculatePrediction(input, { referenceDate: day("2026-02-05") });
+    expect(lastDay.futureWindows).toEqual([{ start: day("2026-02-05"), end: day("2026-02-05") }]);
+    const expired = calculatePrediction(input, { referenceDate: day("2026-02-06") });
+    expect(expired.stage).toBe("stale");
+    expect(expired.futureWindows).toEqual([]);
   });
 });

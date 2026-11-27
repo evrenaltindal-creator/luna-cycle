@@ -1,11 +1,13 @@
 // Style: Sessiz Ay Takvimi — reminders are private, local, sparse, and never sent to a server.
-import { LocalNotifications } from "@capacitor/local-notifications";
+import { LocalNotifications, Weekday } from "@capacitor/local-notifications";
 import { isNativePlatform } from "@/platform/platform";
 import type { UserPreferences } from "../cycle/cycle.types";
 import { t } from "@/i18n";
 
 export type NotificationPermission = "prompt" | "granted" | "denied";
 export const LUNA_REMINDER_ID = 21001;
+const WEEKLY_CHECK_IN_ID = 21002;
+let pendingWeeklySync = Promise.resolve(false);
 
 export async function getNotificationPermission(): Promise<NotificationPermission> {
   if (isNativePlatform()) {
@@ -43,4 +45,34 @@ export async function syncCycleReminder(predictedStart: Date | null, preferences
   const permission = await getNotificationPermission();
   if (permission !== "granted") return false;
   return scheduleCycleReminder(predictedStart, preferences);
+}
+
+export function syncWeeklyCheckIn(enabled: boolean): Promise<boolean> {
+  if (!isNativePlatform()) return Promise.resolve(false);
+
+  // Apply changes in order if the app starts or changes language during a toggle.
+  pendingWeeklySync = pendingWeeklySync.then(async () => {
+    try {
+      if (!enabled) {
+        await LocalNotifications.cancel({ notifications: [{ id: WEEKLY_CHECK_IN_ID }] });
+        return true;
+      }
+      if (await getNotificationPermission() !== "granted") return false;
+
+      // Scheduling the same ID replaces the existing request.
+      const result = await LocalNotifications.schedule({
+        notifications: [{
+          id: WEEKLY_CHECK_IN_ID,
+          title: "Luna Cycle",
+          body: t("Bugün kendini nasıl hissediyorsun?"),
+          isExactNotification: false,
+          schedule: { on: { weekday: Weekday.Sunday, hour: 18, minute: 0, second: 0 } },
+        }],
+      });
+      return result.notifications.some(notification => notification.id === WEEKLY_CHECK_IN_ID);
+    } catch {
+      return false;
+    }
+  });
+  return pendingWeeklySync;
 }
